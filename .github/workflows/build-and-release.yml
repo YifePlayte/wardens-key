@@ -6,6 +6,7 @@ on:
       - 'main'
     paths:
       - '.github/workflows/build-and-release.yml'
+      - '.github/actions/setup-source/action.yml'
       - 'hasPremiumFromAnySource.patch'
     tags:
       - 'browser-v*'
@@ -13,6 +14,7 @@ on:
     types: [opened, synchronize]
     paths:
       - '.github/workflows/build-and-release.yml'
+      - '.github/actions/setup-source/action.yml'
       - 'hasPremiumFromAnySource.patch'
   workflow_dispatch:
     inputs:
@@ -218,19 +220,19 @@ jobs:
         include:
           - name: "chrome"
             npm_command: "dist:chrome"
-            archive_name: "dist-chrome.zip"
+            dist_glob: "*dist-chrome.zip"
             artifact_name: "dist-chrome-MV3"
           - name: "edge"
             npm_command: "dist:edge"
-            archive_name: "dist-edge.zip"
+            dist_glob: "*dist-edge.zip"
             artifact_name: "dist-edge-MV3"
           # - name: "firefox"
           #   npm_command: "dist:firefox"
-          #   archive_name: "dist-firefox.zip"
+          #   dist_glob: "*dist-firefox.zip"
           #   artifact_name: "dist-firefox"
           # - name: "opera-mv3"
           #   npm_command: "dist:opera:mv3"
-          #   archive_name: "dist-opera.zip"
+          #   dist_glob: "*dist-opera.zip"
           #   artifact_name: "dist-opera-MV3"
     steps:
       - name: Download browser source artifact
@@ -303,7 +305,15 @@ jobs:
       - name: Inject fixed extension ID key into dist
         if: vars.EXTENSION_PUBLIC_KEY != '' && (matrix.name == 'chrome' || matrix.name == 'edge' || matrix.name == 'opera-mv3')
         run: |
-          DIST_ZIP="dist/${{ matrix.archive_name }}"
+          # The archive name is version dependent ("dist-chrome.zip" before 2026.11.0,
+          # "oss-dist-chrome.zip" from 2026.11.0 on), so resolve it instead of hardcoding.
+          DIST_ZIP=$(find dist -maxdepth 1 -name "${{ matrix.dist_glob }}" | head -1)
+          if [[ -z "$DIST_ZIP" ]]; then
+            echo "❌ No archive matching ${{ matrix.dist_glob }} in dist/"
+            ls -la dist/
+            exit 1
+          fi
+          echo "Patching $DIST_ZIP"
           TEMP_DIR="dist_key_inject_tmp"
           mkdir -p "$TEMP_DIR"
           unzip -q "$DIST_ZIP" -d "$TEMP_DIR"
@@ -312,7 +322,7 @@ jobs:
           rm "$DIST_ZIP"
           (cd "$TEMP_DIR" && zip -qr "../$DIST_ZIP" .)
           rm -rf "$TEMP_DIR"
-          echo "✅ Extension public key injected into dist/manifest.json"
+          echo "✅ Extension public key injected into $DIST_ZIP"
           echo "=== Verifying key in manifest ==="
           unzip -p "$DIST_ZIP" manifest.json | jq '.key'
         working-directory: browser-source/apps/browser
